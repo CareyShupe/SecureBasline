@@ -85,8 +85,41 @@ $Paths.LGPO = Join-Path -Path $Paths.Home -ChildPath "LGPO"
 $Paths.Packages = Join-Path -Path $Paths.Home -ChildPath "Packages"
 $Paths.Scripts = Join-Path -Path $Paths.Home -ChildPath "Scripts"
 
+# Define idempotent Winget package download configuration.
+$PackageDownloads = @(
+    @{
+        Path       = $Paths.Packages
+        PackageIds = @(
+            'Google.Chrome',
+            'Microsoft.PowerShell',
+            'Microsoft.VCRedist.2015+.x64',
+            'Microsoft.VCRedist.2015+.x86',
+            'Microsoft.WindowsTerminal',
+            'Microsoft.AppInstaller',
+            'Microsoft.WindowsADK',
+            'valinet.ExplorerPatcher',
+            'Microsoft.AdministrativeTemplates'
+        )
+    },
+    @{
+        Path       = $Paths.VirtualLabSoftware
+        PackageIds = @(
+            'Oracle.VirtualBox',
+            '7zip.7zip'
+        )
+    }
+)
+
 # Define idempotent download configuration.
 $Downloads = @(
+    @{
+        Enabled = $false
+        BaseUrl = 'https://example.com/replace-with-your-os-media-source'
+        Files   = @(
+            'Windows-Lab.iso'
+        )
+        Path    = $Paths.VirtualLabOS
+    },
     @{
         BaseUrl = 'https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/'
         Files   = @(
@@ -378,6 +411,7 @@ function Invoke-MainExecution
     param(
         [string]$DriveRoot,
         [hashtable]$Paths,
+        [array]$PackageDownloads,
         [array]$Downloads,
         [switch]$Force
     )
@@ -396,22 +430,13 @@ function Invoke-MainExecution
         New-Directory -Path $path
     }
 
-    # STEP 3: Fetch Baseline Software Packages
-    $PackageList = @(
-        'Google.Chrome',
-        'Microsoft.PowerShell',
-        'Microsoft.VCRedist.2015+.x64',
-        'Microsoft.VCRedist.2015+.x86',
-        'Microsoft.WindowsTerminal',
-        'Microsoft.AppInstaller',
-        'Microsoft.WindowsADK',
-        'valinet.ExplorerPatcher',
-        'Microsoft.AdministrativeTemplates'
-    )
-
-    foreach ($pkg in $PackageList)
+    # STEP 3: Fetch Baseline and Virtual Lab Software Packages
+    foreach ($PackageDownload in $PackageDownloads)
     {
-        Receive-Package -PackageId $pkg -TargetRoot $Paths.Packages -Force:$Force
+        foreach ($pkg in $PackageDownload.PackageIds)
+        {
+            Receive-Package -PackageId $pkg -TargetRoot $PackageDownload.Path -Force:$Force
+        }
     }
 
     # STEP 4: Repository Hygiene
@@ -438,6 +463,12 @@ function Invoke-MainExecution
     # STEP 6: Download Remote Files from DoD STIGs and PKI/PKE.
     foreach ($Download in $Downloads)
     {
+        if ($Download.ContainsKey('Enabled') -and -not $Download.Enabled)
+        {
+            Write-Verbose "Skipping disabled download set: $($Download.Path)"
+            continue
+        }
+
         Get-RemoteFile -BaseUri $Download.BaseUrl -Downloads $Download.Files -DestinationPath $Download.Path -Force:$Force
     }
 
@@ -451,4 +482,4 @@ function Invoke-MainExecution
 }
 
 # Explicitly pass the top-level parameters and configuration downstream
-Invoke-MainExecution -DriveRoot $DriveRoot -Paths $Paths -Downloads $Downloads -Force:$Force -WhatIf:$WhatIfPreference
+Invoke-MainExecution -DriveRoot $DriveRoot -Paths $Paths -PackageDownloads $PackageDownloads -Downloads $Downloads -Force:$Force -WhatIf:$WhatIfPreference
